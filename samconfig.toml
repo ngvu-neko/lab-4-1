@@ -1,0 +1,12 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "user-api-sam"
+resolve_s3 = true
+s3_prefix = "user-api-sam"
+region = "ap-northeast-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+disable_rollback = true
+parameter_overrides = "TableName=\"users\" ApiSubdomain=\"api\" DomainNameRoot=\"nekosky.click\" HostedZoneId=\"Z0376652189LNBE511TMW\" StageName=\"Prod\""
+image_repositories = []

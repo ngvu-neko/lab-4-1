@@ -1,0 +1,141 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: User API (NodeJS) with DynamoDB + Lambda Layer (uuid) + API GW Custom
+  Domain (fully IaC via SAM)
+Parameters:
+  TableName:
+    Type: String
+    Default: users
+  ApiSubdomain:
+    Type: String
+    Default: api
+    Description: Subdomain prefix for API custom domain (e.g., api)
+  DomainNameRoot:
+    Type: String
+    Description: Root domain (e.g., nekosky.click)
+  HostedZoneId:
+    Type: String
+    Description: Route53 Hosted Zone ID for DomainNameRoot
+  StageName:
+    Type: String
+    Default: Prod
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 10
+    Handler: app.handler
+    Environment:
+      Variables:
+        USERS_TABLE:
+          Ref: UsersTable
+    Layers:
+    - Ref: UuidLayer
+Resources:
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName:
+        Ref: TableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+      - AttributeName: id
+        AttributeType: S
+      KeySchema:
+      - AttributeName: id
+        KeyType: HASH
+  UuidLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: uuid-layer
+      Description: Node.js layer containing uuid
+      ContentUri: UuidLayer
+      CompatibleRuntimes:
+      - nodejs20.x
+      RetentionPolicy: Delete
+    Metadata:
+      BuildMethod: nodejs20.x
+      SamResourceId: UuidLayer
+  UsersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: users-handler
+      CodeUri: UsersFunction
+      Policies:
+      - DynamoDBCrudPolicy:
+          TableName:
+            Ref: UsersTable
+      Events:
+        GetUsers:
+          Type: Api
+          Properties:
+            Path: /users
+            Method: get
+        PostUsers:
+          Type: Api
+          Properties:
+            Path: /users
+            Method: post
+    Metadata:
+      SamResourceId: UsersFunction
+  ApiCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName:
+        Fn::Sub: ${ApiSubdomain}.${DomainNameRoot}
+      ValidationMethod: DNS
+      DomainValidationOptions:
+      - DomainName:
+          Fn::Sub: ${ApiSubdomain}.${DomainNameRoot}
+        HostedZoneId:
+          Ref: HostedZoneId
+  ApiCustomDomain:
+    Type: AWS::ApiGateway::DomainName
+    Properties:
+      DomainName:
+        Fn::Sub: ${ApiSubdomain}.${DomainNameRoot}
+      EndpointConfiguration:
+        Types:
+        - REGIONAL
+      RegionalCertificateArn:
+        Ref: ApiCertificate
+  ApiBasePathMapping:
+    Type: AWS::ApiGateway::BasePathMapping
+    DependsOn: ApiCustomDomain
+    Properties:
+      DomainName:
+        Ref: ApiCustomDomain
+      RestApiId:
+        Ref: ServerlessRestApi
+      Stage:
+        Ref: StageName
+  ApiAliasRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId:
+        Ref: HostedZoneId
+      Name:
+        Fn::Sub: ${ApiSubdomain}.${DomainNameRoot}
+      Type: A
+      AliasTarget:
+        DNSName:
+          Fn::GetAtt:
+          - ApiCustomDomain
+          - RegionalDomainName
+        HostedZoneId:
+          Fn::GetAtt:
+          - ApiCustomDomain
+          - RegionalHostedZoneId
+        EvaluateTargetHealth: false
+Outputs:
+  RestApiId:
+    Value:
+      Ref: ServerlessRestApi
+  ApiInvokeUrlDefault:
+    Value:
+      Fn::Sub: https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}/users
+  ApiCustomUrl:
+    Value:
+      Fn::Sub: https://${ApiSubdomain}.${DomainNameRoot}/users
+  TableNameOut:
+    Value:
+      Ref: UsersTable
